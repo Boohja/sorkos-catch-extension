@@ -5,8 +5,7 @@ One dependency-free Manifest V3 codebase builds the Chrome/Chromium and Firefox 
 ## Build
 
 ```text
-cd extension
-npm run build
+npm run build -- --version=0.0.0
 ```
 
 The output folders are:

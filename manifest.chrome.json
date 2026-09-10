@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Catch",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "description": "Capture pages, selections, links, and screenshots to Catch.",
   "permissions": ["activeTab", "alarms", "contextMenus", "storage", "tabs"],
   "host_permissions": ["https://catch.sorkos.net/*"],
