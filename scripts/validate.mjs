@@ -23,6 +23,9 @@ for (const browser of ['chrome', 'firefox']) {
   for (const path of await files(output)) {
     if (extname(path) !== '.js') continue;
     const check = spawnSync(process.execPath, ['--check', path], { encoding: 'utf8' });
+    if (check.error) {
+      throw new Error(`Could not syntax-check ${path}: ${check.error.message}`);
+    }
     if (check.status !== 0) throw new Error(`${path}\n${check.stderr}`);
   }
 }

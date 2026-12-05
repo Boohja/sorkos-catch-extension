@@ -1,0 +1,52 @@
+name: Release packages
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read and validate version
+        id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must have the form vX.Y.Z" >&2
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build and validate both extensions
+        run: |
+          npm run build -- --version=${{ steps.version.outputs.value }}
+          npm run validate
+
+      - name: Create store packages
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.value }}"
+          (cd build/chrome && zip -qr "../../catch-chrome-$version.zip" .)
+          (cd build/firefox && zip -qr "../../catch-firefox-$version.zip" .)
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${{ github.ref_name }}"
+          "catch-chrome-${{ steps.version.outputs.value }}.zip"
+          "catch-firefox-${{ steps.version.outputs.value }}.zip"
+          --verify-tag
+          --generate-notes
+          --title "Catch ${{ steps.version.outputs.value }}"

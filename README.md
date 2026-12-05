@@ -17,6 +17,13 @@ Load `build/chrome` with **Load unpacked** on `chrome://extensions`. Load `build
 
 Run `npm run check` to rebuild, validate both manifests, and syntax-check every JavaScript file.
 
+## Releases and store publishing
+
+Tags in the form `vX.Y.Z` create a GitHub release containing reproducible ZIP
+packages for Chrome and Firefox. Store submission is a separate, manually
+approved GitHub Actions workflow. The initial store listings and credentials
+require one-time setup; see [docs/publishing.md](docs/publishing.md).
+
 Firefox declares the data needed for the user-triggered capture flow through its built-in consent system.
 “Authentication information” refers only to the random Catch device token stored by the extension, never website passwords, cookies, or login fields. Website activity/content is transmitted only when the user explicitly catches a page, selection, link, image, or screenshot; the extension does not send browsing history or page content in the background.
 

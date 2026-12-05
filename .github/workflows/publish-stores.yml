@@ -1,0 +1,140 @@
+name: Publish to browser stores
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+      target:
+        description: Store target
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - chrome
+          - firefox
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  chrome:
+    if: inputs.target == 'both' || inputs.target == 'chrome'
+    runs-on: ubuntu-latest
+    environment: browser-stores
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the tagged Chrome package
+        id: package
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          version="$RELEASE_TAG"
+          version="${version#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must have the form vX.Y.Z" >&2
+            exit 1
+          fi
+          npm run build -- --version="$version"
+          npm run validate
+          (cd build/chrome && zip -qr "../../catch-chrome-$version.zip" .)
+          echo "file=catch-chrome-$version.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud
+        id: google-auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+
+      - name: Upload and submit Chrome release for review
+        shell: bash
+        env:
+          ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
+          PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+          PACKAGE_FILE: ${{ steps.package.outputs.file }}
+        run: |
+          resource="publishers/$PUBLISHER_ID/items/$EXTENSION_ID"
+          api="https://chromewebstore.googleapis.com"
+
+          upload="$(curl --fail-with-body --silent --show-error \
+            -X POST "$api/upload/v2/$resource:upload" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H "Content-Type: application/zip" \
+            --data-binary "@$PACKAGE_FILE")"
+          state="$(jq -r '.uploadState // empty' <<< "$upload")"
+
+          for attempt in {1..18}; do
+            if [[ "$state" == "SUCCEEDED" ]]; then
+              break
+            fi
+            status="$(curl --fail-with-body --silent --show-error \
+              "$api/v2/$resource:fetchStatus" \
+              -H "Authorization: Bearer $ACCESS_TOKEN")"
+            state="$(jq -r '.lastAsyncUploadState // empty' <<< "$status")"
+            if [[ "$state" == "FAILED" ]]; then
+              jq . <<< "$status"
+              exit 1
+            fi
+            sleep 10
+          done
+
+          if [[ "$state" != "SUCCEEDED" ]]; then
+            echo "Chrome upload did not finish in time: $state" >&2
+            exit 1
+          fi
+
+          curl --fail-with-body --silent --show-error \
+            -X POST "$api/v2/$resource:publish" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"publishType":"DEFAULT_PUBLISH","blockOnWarnings":true}'
+
+  firefox:
+    if: inputs.target == 'both' || inputs.target == 'firefox'
+    runs-on: ubuntu-latest
+    environment: browser-stores
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the tagged Firefox package
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          version="$RELEASE_TAG"
+          version="${version#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must have the form vX.Y.Z" >&2
+            exit 1
+          fi
+          npm run build -- --version="$version"
+          npm run validate
+
+      - name: Submit Firefox release for review
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: >-
+          npx --yes web-ext@10.6.0 sign
+          --source-dir build/firefox
+          --channel listed

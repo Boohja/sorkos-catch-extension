@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "npm run build && node scripts/validate.mjs"
+    "validate": "node scripts/validate.mjs",
+    "check": "npm run build -- --version=0.0.0 && npm run validate"
   }
 }
